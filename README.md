@@ -34,11 +34,15 @@ Jogo de futebol 3D no estilo FIFA, em partidas 4x4, construído inteiramente em 
 - Câmera em terceira pessoa com interpolação suave, sempre relativa à visão do jogador.
 - HUD (placar, cronômetro, stamina) 100% em HTML/CSS sobreposto ao `<canvas>`.
 
+## 📂 Código-fonte
+
+O código do jogo (`index.html`) vive na branch [`source`](https://github.com/ArturSancaoRibeiro/futebol-3d/tree/source) — é ela que o GitHub Pages publica. A branch `main` contém só este README.
+
 ## 🚀 Rodando localmente
 
-Não precisa de instalação nem de build. Basta servir a pasta com qualquer servidor estático, por exemplo:
-
 ```bash
+git clone --branch source https://github.com/ArturSancaoRibeiro/futebol-3d.git
+cd futebol-3d
 python -m http.server 8000
 ```
 
