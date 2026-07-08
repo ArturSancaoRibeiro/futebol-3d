@@ -1,0 +1,1391 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Futebol 3D - Brasil vs Argentina</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #05060a; font-family: "Segoe UI", Arial, sans-serif; }
+  #game-canvas { display: block; position: absolute; top: 0; left: 0; z-index: 1; }
+
+  /* ================= HUD (HTML/CSS puro, z-index alto) ================= */
+  #hud { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
+
+  #scoreboard {
+    position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px;
+    background: linear-gradient(180deg, rgba(15,20,30,0.92), rgba(10,14,22,0.92));
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 12px; padding: 8px 18px;
+    box-shadow: 0 6px 22px rgba(0,0,0,0.55);
+    color: #fff; letter-spacing: 0.5px;
+  }
+  .team-tag { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; }
+  .team-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 6px rgba(0,0,0,0.6); }
+  .dot-bra { background: linear-gradient(135deg, #ffdf00 50%, #009c3b 50%); }
+  .dot-arg { background: linear-gradient(135deg, #75aadb 50%, #ffffff 50%); }
+  #score { font-size: 26px; font-weight: 800; padding: 0 6px; min-width: 74px; text-align: center; font-variant-numeric: tabular-nums; }
+  #timer {
+    position: absolute; top: 78px; left: 50%; transform: translateX(-50%);
+    background: rgba(10,14,22,0.85); border: 1px solid rgba(255,255,255,0.12);
+    color: #fff; font-size: 20px; font-weight: 700; padding: 4px 16px; border-radius: 8px;
+    font-variant-numeric: tabular-nums; letter-spacing: 1px;
+  }
+
+  #stamina-wrap {
+    position: absolute; bottom: 24px; left: 24px; width: 240px;
+    background: rgba(10,14,22,0.8); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 10px; padding: 10px 12px; color: #fff;
+  }
+  #stamina-label { font-size: 12px; font-weight: 700; letter-spacing: 1px; margin-bottom: 6px; opacity: 0.85; }
+  #stamina-bar-bg { width: 100%; height: 14px; background: rgba(255,255,255,0.12); border-radius: 7px; overflow: hidden; }
+  #stamina-bar { height: 100%; width: 100%; border-radius: 7px; background: linear-gradient(90deg, #17c964, #7cf59a); transition: width 0.08s linear; }
+
+  #controls-hint {
+    position: absolute; bottom: 24px; right: 24px;
+    background: rgba(10,14,22,0.8); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 10px; padding: 12px 14px; color: #dfe6f0; font-size: 12.5px; line-height: 1.7;
+  }
+  #controls-hint b { color: #ffdf00; }
+
+  /* ================= Overlays ================= */
+  .overlay { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; color: #fff; }
+  #goal-overlay { background: radial-gradient(ellipse at center, rgba(0,0,0,0.35), rgba(0,0,0,0.72)); display: none; }
+  #goal-text { font-size: 92px; font-weight: 900; letter-spacing: 6px; color: #ffdf00;
+    text-shadow: 0 0 28px rgba(255,223,0,0.85), 0 6px 12px rgba(0,0,0,0.7); animation: pop 0.5s ease-out; }
+  #goal-sub { font-size: 24px; font-weight: 700; margin-top: 10px; text-shadow: 0 3px 8px rgba(0,0,0,0.8); }
+  @keyframes pop { 0% { transform: scale(0.4); opacity: 0; } 60% { transform: scale(1.15); } 100% { transform: scale(1); opacity: 1; } }
+
+  #start-overlay, #end-overlay { background: linear-gradient(160deg, rgba(6,20,40,0.94), rgba(4,10,20,0.96)); pointer-events: auto; }
+  #end-overlay { display: none; }
+  .panel { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 18px; padding: 34px 46px; max-width: 580px; box-shadow: 0 12px 50px rgba(0,0,0,0.6); }
+  .title { font-size: 42px; font-weight: 900; margin-bottom: 6px;
+    background: linear-gradient(90deg, #ffdf00, #17c964, #75aadb); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .subtitle { font-size: 16px; opacity: 0.85; margin-bottom: 22px; }
+  .keys { text-align: left; font-size: 15px; line-height: 2; margin: 0 auto 26px; display: inline-block; }
+  .keys b { display: inline-block; min-width: 78px; background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; padding: 2px 8px; text-align: center; margin-right: 12px; color: #ffdf00; font-family: monospace; }
+  .btn { pointer-events: auto; cursor: pointer; border: none; border-radius: 12px; padding: 14px 44px;
+    font-size: 20px; font-weight: 800; letter-spacing: 1px; background: linear-gradient(90deg, #009c3b, #17c964);
+    color: #fff; box-shadow: 0 6px 18px rgba(23,201,100,0.4); transition: transform 0.1s; }
+  .btn:hover { transform: translateY(-2px); }
+  .btn:active { transform: translateY(1px); }
+  #end-title { font-size: 46px; font-weight: 900; margin-bottom: 8px; }
+  #end-score { font-size: 24px; opacity: 0.9; margin-bottom: 24px; }
+</style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <div id="hud">
+    <div id="scoreboard">
+      <div class="team-tag"><span class="team-dot dot-bra"></span>BRASIL</div>
+      <div id="score">0 - 0</div>
+      <div class="team-tag">ARGENTINA<span class="team-dot dot-arg"></span></div>
+    </div>
+    <div id="timer">03:00</div>
+    <div id="stamina-wrap">
+      <div id="stamina-label">STAMINA</div>
+      <div id="stamina-bar-bg"><div id="stamina-bar"></div></div>
+    </div>
+    <div id="controls-hint">
+      <b>WASD</b> / Setas mover (relativo à câmera)<br>
+      <b>Shift</b> correr &nbsp; <b>Espaço</b> chutar<br>
+      <b>E</b> passar &nbsp; <b>Q</b> trocar jogador
+    </div>
+  </div>
+
+  <div id="goal-overlay" class="overlay">
+    <div id="goal-text">GOL!</div>
+    <div id="goal-sub"></div>
+  </div>
+
+  <div id="start-overlay" class="overlay">
+    <div class="panel">
+      <div class="title">FUTEBOL 3D</div>
+      <div class="subtitle">Brasil (Amarelo/Verde) vs Argentina (Branco/Azul) &nbsp;|&nbsp; 4 contra 4</div>
+      <div class="keys">
+        <div><b>WASD</b> Mover (relativo à câmera)</div>
+        <div><b>SHIFT</b> Correr (gasta stamina)</div>
+        <div><b>ESPAÇO</b> Chutar (parábola forte ao gol)</div>
+        <div><b>E</b> Passar rasteiro ao companheiro</div>
+        <div><b>Q</b> Assumir o defensor mais perto da bola</div>
+      </div>
+      <div class="subtitle" style="margin-bottom:20px">Vence quem fizer 3 gols ou estiver na frente ao fim de 3 minutos.</div>
+      <button class="btn" id="start-btn">JOGAR</button>
+    </div>
+  </div>
+
+  <div id="end-overlay" class="overlay">
+    <div class="panel">
+      <div id="end-title">FIM DE JOGO</div>
+      <div id="end-score">0 - 0</div>
+      <button class="btn" id="restart-btn">JOGAR NOVAMENTE</button>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+  "use strict";
+
+  /* =========================================================================
+     CONSTANTES DE CAMPO
+     ========================================================================= */
+  const FIELD_HALF_X = 20;
+  const FIELD_HALF_Z = 30;
+  const WALL_X = 21.5;
+  const WALL_Z = 31.5;
+  const GOAL_HALF_W = 5;
+  const GOAL_H = 3.6;
+  const BALL_R = 0.4;
+  const NET_DEPTH = 2.2; // profundidade do "bolso" da rede atrás da linha do gol (bate e contém)
+
+  // Brasil ataca +Z; Argentina ataca -Z
+  const GOAL_BRA_ATTACK_Z = FIELD_HALF_Z;
+  const GOAL_ARG_ATTACK_Z = -FIELD_HALF_Z;
+
+  const BODY_R = 0.58;   // raio de colisão do corpo (jogador de linha)
+  const GK_BODY_R = 0.8; // goleiro cobre mais
+  const BODY_H = 2.5;    // altura de colisão
+  const PRESS_RADIUS = 16;   // raio de ação para um companheiro (BRA) pressionar/roubar a bola
+  const HUMAN_BALL_GUARD = 4; // se o humano estiver a esta distância da bola, o companheiro não disputa
+
+  // Balanceamento de velocidade: IA única para os dois times, sempre inferior à do humano.
+  const AI_SPEED = 7.5;            // velocidade única de Brasil e Argentina (marcação, apoio, condução)
+  const HUMAN_SPEED = 9.0;         // base do jogador humano controlado (vantagem para driblar)
+  const PASS_RECEIVE_SPEED = 8.5;  // arranque do companheiro ao receber um passe (ainda < humano)
+
+  /* =========================================================================
+     ESTADO
+     ========================================================================= */
+  const STATE = { START: 'start', PLAY: 'play', GOAL: 'goal', END: 'end' };
+  let gameState = STATE.START;
+  let scoreBra = 0, scoreArg = 0;
+  const WIN_GOALS = 3;
+  let matchTime = 180;
+  let goalTimer = 0;
+  let kickoffTeam = 'BRA';
+
+  let scene, camera, renderer, clock;
+  const camFocus = new THREE.Vector3(0, 0, 0);
+  const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+  let ball;
+  const players = [];
+  let controlled = null;
+  let ballOwner = null;
+  let possessionLock = 0;
+
+  // Estado de passe: enquanto ativo, o atrito da bola cai e o alvo corre para receber
+  let passActive = false;
+  let passTarget = null;
+  let passTimer = 0;
+
+  const keys = {};
+
+  // vetores reutilizáveis da câmera (evita alocação por frame)
+  const camForward = new THREE.Vector3();
+  const camRight = new THREE.Vector3();
+
+  /* =========================================================================
+     TEXTURAS PROCEDURAIS (CanvasTexture)
+     ========================================================================= */
+  function makeGrassTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 1024;
+    const x = c.getContext('2d');
+    // base verde esmeralda vibrante
+    const grad = x.createLinearGradient(0, 0, 1024, 1024);
+    grad.addColorStop(0, '#25c05a'); grad.addColorStop(0.5, '#1fae52'); grad.addColorStop(1, '#17903f');
+    x.fillStyle = grad; x.fillRect(0, 0, 1024, 1024);
+    // faixas de corte alternadas (mais claras e mais escuras), padrão de campo real
+    const stripes = 14;
+    for (let i = 0; i < stripes; i++) {
+      x.fillStyle = (i % 2 === 0) ? 'rgba(255,255,255,0.10)' : 'rgba(0,60,20,0.12)';
+      x.fillRect(0, i * (1024 / stripes), 1024, 1024 / stripes);
+    }
+    // manchas de tonalidade para dar profundidade ao tapete
+    for (let i = 0; i < 500; i++) {
+      const g = 150 + Math.floor(Math.random() * 70);
+      x.fillStyle = 'rgba(' + Math.floor(g * 0.28) + ',' + g + ',' + Math.floor(g * 0.42) + ',0.07)';
+      const r = 20 + Math.random() * 60;
+      x.beginPath(); x.arc(Math.random() * 1024, Math.random() * 1024, r, 0, Math.PI * 2); x.fill();
+    }
+    // brilho superior (highlight) reforçando o tom esmeralda
+    for (let i = 0; i < 700; i++) {
+      x.fillStyle = 'rgba(120,255,170,' + (Math.random() * 0.05) + ')';
+      x.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 4);
+    }
+    // ruído fino (lâminas de grama)
+    for (let i = 0; i < 26000; i++) {
+      x.fillStyle = 'rgba(0,50,20,' + (Math.random() * 0.07) + ')';
+      x.fillRect(Math.random() * 1024, Math.random() * 1024, 1.4, 3);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 1); t.anisotropy = 8;
+    return t;
+  }
+
+  function makeFaceTexture(skin) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d');
+    x.fillStyle = skin; x.fillRect(0, 0, 128, 128);
+    // sobrancelhas
+    x.fillStyle = '#3a2415';
+    x.fillRect(34, 44, 22, 5); x.fillRect(72, 44, 22, 5);
+    // olhos
+    x.fillStyle = '#fff';
+    x.beginPath(); x.ellipse(45, 58, 12, 9, 0, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.ellipse(83, 58, 12, 9, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#20303a';
+    x.beginPath(); x.arc(47, 59, 5, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.arc(81, 59, 5, 0, Math.PI * 2); x.fill();
+    // nariz
+    x.strokeStyle = 'rgba(0,0,0,0.25)'; x.lineWidth = 3;
+    x.beginPath(); x.moveTo(64, 62); x.lineTo(62, 78); x.lineTo(68, 78); x.stroke();
+    // boca
+    x.strokeStyle = '#7a3b2e'; x.lineWidth = 4;
+    x.beginPath(); x.arc(64, 92, 16, 0.15 * Math.PI, 0.85 * Math.PI); x.stroke();
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+  }
+
+  // Textura de camisa com número (peito/costas). mirror=true corrige leitura nas costas.
+  function makeShirtTexture(team, number, mirror) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d');
+    if (team === 'BRA') {
+      x.fillStyle = '#ffdf00'; x.fillRect(0, 0, 128, 128);
+    } else {
+      x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 128);
+      x.fillStyle = '#75aadb';
+      for (let i = 0; i < 6; i++) x.fillRect(i * 24 + 4, 0, 12, 128); // listras verticais
+    }
+    // gola
+    x.fillStyle = (team === 'BRA') ? '#009c3b' : '#0d2a6b';
+    x.fillRect(0, 0, 128, 14);
+    // número
+    if (mirror) { x.translate(128, 0); x.scale(-1, 1); }
+    x.fillStyle = (team === 'BRA') ? '#00602a' : '#0d2a6b';
+    x.font = 'bold 74px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(String(number), 64, 74);
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+  }
+
+  function makeShirtSideTexture(team) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d');
+    if (team === 'BRA') { x.fillStyle = '#ffdf00'; x.fillRect(0, 0, 64, 64); }
+    else {
+      x.fillStyle = '#ffffff'; x.fillRect(0, 0, 64, 64);
+      x.fillStyle = '#75aadb';
+      for (let i = 0; i < 4; i++) x.fillRect(i * 16 + 2, 0, 7, 64);
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
+  // Textura de rede: trama diagonal em losango, como uma rede de futebol real
+  function makeNetTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d');
+    x.strokeStyle = 'rgba(255,255,255,0.9)';
+    x.lineWidth = 2.4;
+    x.beginPath();
+    x.moveTo(0, 0); x.lineTo(64, 64);
+    x.moveTo(64, 0); x.lineTo(0, 64);
+    x.stroke();
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+
+  // Cria um painel de rede (plano com textura em losango repetida em função do tamanho)
+  function makeNetMesh(width, height) {
+    const cell = 0.4; // tamanho de cada losango da rede, em unidades do mundo
+    const tex = makeNetTexture();
+    tex.repeat.set(width / cell, height / cell);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false
+    });
+    return new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
+  }
+
+  // Céu diurno com gradiente suave (mapeado numa cúpula BackSide, longe do campo)
+  function makeSkyTexture() {
+    const c = document.createElement('canvas'); c.width = 16; c.height = 256;
+    const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0.0, '#1e6fd6');   // topo azul profundo
+    g.addColorStop(0.45, '#59a6f0');
+    g.addColorStop(0.75, '#a9d6ff');  // azul claro
+    g.addColorStop(1.0, '#e9f6ff');   // horizonte quase branco
+    x.fillStyle = g; x.fillRect(0, 0, 16, 256);
+    return new THREE.CanvasTexture(c);
+  }
+
+  /* =========================================================================
+     CENA
+     ========================================================================= */
+  function initThree() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xa9d6ff);
+    scene.fog = new THREE.Fog(0xd4ecff, 120, 260);
+
+    const canvas = document.getElementById('game-canvas');
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+
+    camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 500);
+    camera.position.set(0, 18, -30);
+    camera.lookAt(0, 0, 0);
+
+    clock = new THREE.Clock();
+
+    buildLights();
+    buildSky();
+    buildField();
+    buildGoal(GOAL_BRA_ATTACK_Z);
+    buildGoal(GOAL_ARG_ATTACK_Z);
+    buildBall();
+    buildTeams();
+
+    window.addEventListener('resize', onResize);
+  }
+
+  function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  function buildLights() {
+    scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x35692f, 0.7));
+    const sun = new THREE.DirectionalLight(0xfff4e0, 1.25);
+    sun.position.set(38, 60, -26);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 1; sun.shadow.camera.far = 180;
+    const s = 60;
+    sun.shadow.camera.left = -s; sun.shadow.camera.right = s;
+    sun.shadow.camera.top = s; sun.shadow.camera.bottom = -s;
+    sun.shadow.bias = -0.0004;
+    scene.add(sun);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.22));
+  }
+
+  function buildField() {
+    const grass = new THREE.Mesh(
+      new THREE.PlaneGeometry(FIELD_HALF_X * 2 + 16, FIELD_HALF_Z * 2 + 16),
+      new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 0.96, metalness: 0 })
+    );
+    grass.rotation.x = -Math.PI / 2; grass.receiveShadow = true;
+    scene.add(grass);
+
+    // linhas
+    const lc = document.createElement('canvas'); lc.width = lc.height = 1024;
+    const x = lc.getContext('2d');
+    x.strokeStyle = 'rgba(255,255,255,0.92)'; x.lineWidth = 6;
+    const pad = 40;
+    x.strokeRect(pad, pad, 1024 - pad * 2, 1024 - pad * 2);
+    x.beginPath(); x.moveTo(pad, 512); x.lineTo(1024 - pad, 512); x.stroke();
+    x.beginPath(); x.arc(512, 512, 130, 0, Math.PI * 2); x.stroke();
+    x.beginPath(); x.arc(512, 512, 8, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill();
+    const aw = 360, ah = 150; x.strokeRect(512 - aw / 2, pad, aw, ah); x.strokeRect(512 - aw / 2, 1024 - pad - ah, aw, ah);
+    const sw = 180, sh = 65; x.strokeRect(512 - sw / 2, pad, sw, sh); x.strokeRect(512 - sw / 2, 1024 - pad - sh, sw, sh);
+    const tex = new THREE.CanvasTexture(lc); tex.anisotropy = 8;
+    const lines = new THREE.Mesh(
+      new THREE.PlaneGeometry(FIELD_HALF_X * 2 + 4, FIELD_HALF_Z * 2 + 4),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true })
+    );
+    lines.rotation.x = -Math.PI / 2; lines.position.y = 0.02;
+    scene.add(lines);
+  }
+
+  // Ambiente limpo: cúpula de céu ao longe + gramado de fundo baixo (sem objetos altos)
+  function buildSky() {
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(250, 32, 16),
+      new THREE.MeshBasicMaterial({ map: makeSkyTexture(), side: THREE.BackSide, fog: false })
+    );
+    scene.add(sky);
+
+    // gramado estendido bem rente ao chão para preencher o horizonte, sem bloquear a câmera
+    const outer = new THREE.Mesh(
+      new THREE.CircleGeometry(230, 48),
+      new THREE.MeshStandardMaterial({ color: 0x1f9e49, roughness: 1 })
+    );
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.y = -0.05;
+    outer.receiveShadow = true;
+    scene.add(outer);
+  }
+
+  function buildGoal(z) {
+    const g = new THREE.Group();
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.15 });
+    const postR = 0.16;
+    const postGeo = new THREE.CylinderGeometry(postR, postR, GOAL_H, 12);
+    for (const sx of [-1, 1]) {
+      const p = new THREE.Mesh(postGeo, postMat);
+      p.position.set(sx * GOAL_HALF_W, GOAL_H / 2, 0); p.castShadow = true; g.add(p);
+    }
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(postR, postR, GOAL_HALF_W * 2, 12), postMat);
+    bar.rotation.z = Math.PI / 2; bar.position.set(0, GOAL_H, 0); bar.castShadow = true; g.add(bar);
+
+    // Rede: fundo, teto e LATERAIS, com textura de losango (como uma rede de futebol real).
+    // Fecha visualmente o "bolso" do gol (profundidade NET_DEPTH), no mesmo espaço já
+    // bloqueado fisicamente para a bola (collideGoalStructure) e para os jogadores
+    // (clampPlayerFromGoal) — ninguém atravessa por ali.
+    const dir = z > 0 ? 1 : -1;
+
+    const back = makeNetMesh(GOAL_HALF_W * 2, GOAL_H);
+    back.position.set(0, GOAL_H / 2, dir * NET_DEPTH); g.add(back);
+
+    const top = makeNetMesh(GOAL_HALF_W * 2, NET_DEPTH);
+    top.rotation.x = Math.PI / 2; top.position.set(0, GOAL_H, dir * NET_DEPTH / 2); g.add(top);
+
+    for (const sx of [-1, 1]) {
+      const side = makeNetMesh(NET_DEPTH, GOAL_H);
+      side.rotation.y = Math.PI / 2;
+      side.position.set(sx * GOAL_HALF_W, GOAL_H / 2, dir * NET_DEPTH / 2);
+      g.add(side);
+    }
+
+    g.position.z = z; scene.add(g);
+  }
+
+  function buildBall() {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 128);
+    x.fillStyle = '#141414';
+    for (let i = 0; i < 6; i++) {
+      const px = Math.random() * 128, py = Math.random() * 128, r = 11 + Math.random() * 7;
+      x.beginPath();
+      for (let a = 0; a < 5; a++) { const ang = a / 5 * Math.PI * 2; x.lineTo(px + Math.cos(ang) * r, py + Math.sin(ang) * r); }
+      x.closePath(); x.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(BALL_R, 22, 18),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.05 })
+    );
+    mesh.castShadow = true; scene.add(mesh);
+
+    const shadow = new THREE.Mesh(
+      new THREE.CircleGeometry(BALL_R * 1.3, 18),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 })
+    );
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; scene.add(shadow);
+
+    ball = { mesh, shadow, pos: new THREE.Vector3(0, BALL_R, 0), vel: new THREE.Vector3() };
+  }
+
+  /* =========================================================================
+     JOGADORES (com rosto e número via CanvasTexture)
+     ========================================================================= */
+  function makePlayerMesh(team, number) {
+    const g = new THREE.Group();
+    const skin = '#e8b98c';
+    const shortsColor = team === 'BRA' ? 0x0a3b8c : 0x14357a;
+    const skinMat = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.7 });
+    const shortsMat = new THREE.MeshStandardMaterial({ color: shortsColor, roughness: 0.8 });
+    const shirtSideTex = makeShirtSideTexture(team);
+    const shirtSideMat = new THREE.MeshStandardMaterial({ map: shirtSideTex, roughness: 0.8 });
+
+    // TORSO com número no peito (frente, +Z) e costas (-Z)
+    const frontTex = makeShirtTexture(team, number, false);
+    const backTex = makeShirtTexture(team, number, true);
+    const torsoMats = [
+      shirtSideMat, shirtSideMat,                                   // px, nx
+      shirtSideMat, shirtSideMat,                                   // py, ny
+      new THREE.MeshStandardMaterial({ map: frontTex, roughness: 0.8 }), // pz (peito)
+      new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.8 }),  // nz (costas)
+    ];
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 0.55), torsoMats);
+    torso.position.y = 1.55; torso.castShadow = true; g.add(torso);
+
+    const hip = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 0.5), shortsMat);
+    hip.position.y = 0.95; hip.castShadow = true; g.add(hip);
+
+    const legs = [];
+    for (const sx of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.13, 0.92, 8), skinMat);
+      leg.position.set(sx * 0.23, 0.46, 0); leg.castShadow = true; g.add(leg); legs.push(leg);
+    }
+    for (const sx of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.11, 0.92, 8), shirtSideMat);
+      arm.position.set(sx * 0.62, 1.55, 0); arm.castShadow = true; g.add(arm);
+    }
+
+    // CABEÇA com rosto na frente (+Z)
+    const faceTex = makeFaceTexture(skin);
+    const headMats = [
+      skinMat, skinMat, skinMat, skinMat,
+      new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.65 }), // frente
+      skinMat,                                                            // trás
+    ];
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.58), headMats);
+    head.position.y = 2.35; head.castShadow = true; g.add(head);
+    const hair = new THREE.Mesh(
+      new THREE.BoxGeometry(0.66, 0.22, 0.62),
+      new THREE.MeshStandardMaterial({ color: 0x2a1a10, roughness: 0.9 })
+    );
+    hair.position.y = 2.62; g.add(hair);
+
+    // anel do jogador controlado
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.6, 0.82, 26),
+      new THREE.MeshBasicMaterial({ color: 0x00e5ff, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+    );
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; g.add(ring);
+
+    g.userData.ring = ring; g.userData.legs = legs;
+    return g;
+  }
+
+  const BRA_FORM = [
+    { role: 'GK', x: 0, z: -27, num: 1 },
+    { role: 'DEF', x: 0, z: -16, num: 4 },
+    { role: 'MID', x: -8, z: -4, num: 8 },
+    { role: 'ATK', x: 8, z: -4, num: 10 },
+  ];
+  const ARG_FORM = [
+    { role: 'GK', x: 0, z: 27, num: 1 },
+    { role: 'DEF', x: 0, z: 16, num: 2 },
+    { role: 'MID', x: 8, z: 4, num: 5 },
+    { role: 'ATK', x: -8, z: 4, num: 9 },
+  ];
+
+  function buildTeams() {
+    BRA_FORM.forEach(f => { const m = makePlayerMesh('BRA', f.num); scene.add(m); players.push(makePlayerObj(m, 'BRA', f)); });
+    ARG_FORM.forEach(f => { const m = makePlayerMesh('ARG', f.num); scene.add(m); players.push(makePlayerObj(m, 'ARG', f)); });
+    controlled = players.find(p => p.team === 'BRA' && p.role === 'ATK');
+    controlled.isControlled = true; controlled.stamina = 100;
+  }
+
+  function makePlayerObj(mesh, team, form) {
+    return {
+      mesh, team, role: form.role, num: form.num,
+      home: new THREE.Vector3(form.x, 0, form.z),
+      pos: new THREE.Vector3(form.x, 0, form.z),
+      vel: new THREE.Vector3(),
+      facing: new THREE.Vector3(0, 0, team === 'BRA' ? 1 : -1),
+      isControlled: false, stamina: 100,
+      reactTimer: Math.random() * 0.3,
+      aiTarget: new THREE.Vector3(form.x, 0, form.z),
+      runPhase: Math.random() * 10, clearTimer: 0,
+      // goleiro: tempo de reação e erro humano
+      wasThreat: false, reactDelay: 0, aimError: 0,
+      // goleiro: animação de mergulho (apenas estética)
+      dived: false, diveTimer: 0, diveDir: 0,
+      // IA de linha: em modo de pressão/roubo neste frame
+      pressing: false,
+    };
+  }
+
+  function attackDir(team) { return team === 'BRA' ? 1 : -1; }
+  function ownGoalZ(team) { return team === 'BRA' ? GOAL_ARG_ATTACK_Z : GOAL_BRA_ATTACK_Z; }
+  function targetGoalZ(team) { return team === 'BRA' ? GOAL_BRA_ATTACK_Z : GOAL_ARG_ATTACK_Z; }
+  function bodyRadius(p) { return p.role === 'GK' ? GK_BODY_R : BODY_R; }
+
+  /* =========================================================================
+     INPUT (listeners registrados uma única vez)
+     ========================================================================= */
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+    if (keys[k]) return;
+    keys[k] = true;
+    if (gameState !== STATE.PLAY) return;
+    if (k === ' ') doShoot();
+    else if (k === 'e') doPass();
+    else if (k === 'q') switchToNearestDefender();
+  });
+  window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+  /* =========================================================================
+     AÇÕES
+     ========================================================================= */
+  function doShoot() {
+    if (!controlled || ballOwner !== controlled) return;
+    const dir = controlled.facing.clone();
+    const toGoal = new THREE.Vector3(0, 0, targetGoalZ(controlled.team)).sub(controlled.pos).setY(0).normalize();
+    dir.lerp(toGoal, 0.35).normalize();
+    const power = 30;
+    ball.vel.set(dir.x * power, 8.5, dir.z * power); // parábola forte
+    releaseBall(0.45);
+  }
+
+  function doPass() {
+    if (!controlled || ballOwner !== controlled) return;
+    const mate = findPassTarget();
+    if (!mate) return;
+    const dir = mate.pos.clone().sub(controlled.pos).setY(0);
+    const dist = dir.length(); dir.normalize();
+    // Com atrito quase zerado durante o passe, a velocidade escala com a distância
+    // para garantir que a bola DESLIZE até o alvo sem morrer no caminho.
+    const power = THREE.MathUtils.clamp(dist * 1.35 + 7, 9, 30);
+    ball.vel.set(dir.x * power, 0, dir.z * power); // passe rasteiro teleguiado
+    releaseBall(0.3);
+
+    // ativa o estado de passe: baixo atrito + alvo corre para receber
+    passActive = true;
+    passTarget = mate;
+    passTimer = 2.5; // segurança: expira se a bola não chegar (deflexão, roubo, etc.)
+    // o controle só troca quando o alvo efetivamente recebe a bola
+  }
+
+  function findPassTarget() {
+    let best = null, bestScore = -Infinity;
+    for (const p of players) {
+      if (p.team !== controlled.team || p === controlled || p.role === 'GK') continue;
+      const to = p.pos.clone().sub(controlled.pos).setY(0);
+      const dist = to.length(); if (dist < 1) continue; to.normalize();
+      const score = to.dot(controlled.facing) * 2 - dist * 0.05;
+      if (score > bestScore) { bestScore = score; best = p; }
+    }
+    if (!best) {
+      let md = Infinity;
+      for (const p of players) {
+        if (p.team !== controlled.team || p === controlled || p.role === 'GK') continue;
+        const d = p.pos.distanceTo(controlled.pos); if (d < md) { md = d; best = p; }
+      }
+    }
+    return best;
+  }
+
+  function switchToNearestDefender() {
+    let best = null, md = Infinity;
+    for (const p of players) {
+      if (p.team !== 'BRA') continue;
+      const d = p.pos.distanceTo(ball.pos); if (d < md) { md = d; best = p; }
+    }
+    if (best) setControlled(best);
+  }
+
+  function setControlled(p) { if (controlled) controlled.isControlled = false; controlled = p; controlled.isControlled = true; }
+  function releaseBall(lock) { ballOwner = null; possessionLock = lock; ball.pos.y = Math.max(ball.pos.y, BALL_R + 0.05); }
+
+  /* =========================================================================
+     LOOP
+     ========================================================================= */
+  function animate() {
+    requestAnimationFrame(animate);
+    let dt = clock.getDelta();
+    if (dt > 0.05) dt = 0.05;
+
+    updateCameraVectors();
+
+    if (gameState === STATE.PLAY) {
+      updateControlledPlayer(dt);
+      updateAI(dt);
+      updateGoalkeepers(dt);
+      updatePossession(dt);
+      updateBall(dt); // detecção de gol ocorre dentro da física (checkGoalCrossing por sub-passo)
+      updateMatchClock(dt);
+    } else if (gameState === STATE.GOAL) {
+      goalTimer -= dt;
+      if (goalTimer <= 0) resumeAfterGoal();
+    }
+
+    syncMeshes(dt);
+    updateCamera(dt);
+    updateHUD();
+    renderer.render(scene, camera);
+  }
+
+  function updateCameraVectors() {
+    camera.getWorldDirection(camForward);
+    camForward.y = 0; camForward.normalize();
+    camRight.crossVectors(camForward, WORLD_UP).normalize(); // direita da tela
+  }
+
+  /* =========================================================================
+     MOVIMENTO RELATIVO À CÂMERA
+     ========================================================================= */
+  function updateControlledPlayer(dt) {
+    const p = controlled;
+    let ix = 0, iz = 0;
+    if (keys['w'] || keys['arrowup']) iz += 1;
+    if (keys['s'] || keys['arrowdown']) iz -= 1;
+    if (keys['d'] || keys['arrowright']) ix += 1;
+    if (keys['a'] || keys['arrowleft']) ix -= 1;
+
+    const move = new THREE.Vector3();
+    move.addScaledVector(camForward, iz);
+    move.addScaledVector(camRight, ix);
+
+    const wantSprint = keys['shift'] && p.stamina > 1;
+    let speed = HUMAN_SPEED; // base do humano (sempre maior que a AI_SPEED)
+    if (move.lengthSq() > 0.0001) {
+      move.normalize();
+      if (wantSprint) { speed = 13.5; p.stamina = Math.max(0, p.stamina - 26 * dt); }
+      else { p.stamina = Math.min(100, p.stamina + 14 * dt); }
+      p.facing.lerp(move, 0.4).normalize();
+    } else {
+      p.stamina = Math.min(100, p.stamina + 18 * dt);
+    }
+    if (ballOwner === p) speed *= 0.92;
+
+    p.pos.addScaledVector(move, speed * dt);
+    clampToField(p.pos);
+    clampPlayerFromGoal(p);
+    p.runPhase += (move.lengthSq() > 0.0001 ? speed : 0) * dt;
+  }
+
+  /* =========================================================================
+     IA
+     ========================================================================= */
+  function updateAI(dt) {
+    const chaser = { BRA: nearestOutfieldToBall('BRA'), ARG: nearestOutfieldToBall('ARG') };
+    const humanNearBall = controlled && controlled.pos.distanceTo(ball.pos) < HUMAN_BALL_GUARD;
+
+    for (const p of players) {
+      if (p.isControlled || p.role === 'GK') continue;
+
+      // Alvo de um passe: corre diretamente de encontro à bola para recebê-la
+      if (passActive && p === passTarget) {
+        moveTowards(p, ball.pos, PASS_RECEIVE_SPEED, dt);
+        continue;
+      }
+
+      p.reactTimer -= dt;
+      const hasBall = ballOwner === p;
+      const teamHasBall = ballOwner && ballOwner.team === p.team;
+      const isHumanTeammate = (p.team === 'BRA');
+
+      if (hasBall) { aiWithBall(p, dt); continue; }
+
+      // PRESSÃO / MARCAÇÃO (os DOIS times, com a mesma intensidade): se um adversário está
+      // com a bola e este é o jogador mais próximo do time dentro do raio de ação, ele
+      // PERSEGUE a bola para tentar o roubo. O Brasil cede a marcação ao humano quando ele
+      // já está em cima da bola (trava anti-sobreposição). A Argentina marca o humano sem ceder.
+      p.pressing = false;
+      const oppHasBall = ballOwner && ballOwner.team !== p.team;
+      if (oppHasBall && p === chaser[p.team] && p.pos.distanceTo(ball.pos) < PRESS_RADIUS) {
+        const yieldToHuman = (p.team === 'BRA' && humanNearBall);
+        if (!yieldToHuman) p.pressing = true;
+      }
+      if (p.pressing) {
+        // perseguição direta e contínua (alvo é a bola a cada frame), com velocidade de roubo
+        moveTowards(p, ball.pos, aiSpeed(p, teamHasBall), dt);
+        continue;
+      }
+
+      if (p.reactTimer <= 0) {
+        // reação mais lenta: a IA demora mais para decidir ir buscar/roubar a bola,
+        // dando espaço para o humano driblar mudando de direção
+        p.reactTimer = 0.45 + Math.random() * 0.45;
+        computeAiTarget(p, chaser[p.team], teamHasBall, isHumanTeammate);
+      }
+      moveTowards(p, p.aiTarget, aiSpeed(p, teamHasBall), dt);
+    }
+  }
+
+  function aiSpeed(p, teamHasBall) {
+    // Velocidade IGUAL para os dois times (Brasil e Argentina) em qualquer situação
+    // (marcação/roubo, apoio ou condução) e sempre inferior à do humano (HUMAN_SPEED).
+    // Assim a IA é agressiva na pressão, mas não "cola" no humano que dribla/muda de direção.
+    return AI_SPEED;
+  }
+
+  function computeAiTarget(p, chaser, teamHasBall, isHumanTeammate) {
+    const t = p.aiTarget;
+    if (isHumanTeammate) {
+      // Companheiros que NÃO estão pressionando (a pressão é decidida em updateAI):
+      // fazem cobertura, deslocando-se mais para o lado da bola e mais à frente quando
+      // o adversário tem a posse, para dar sustentação à marcação.
+      const oppHasBall = ballOwner && ballOwner.team === 'ARG';
+      const ballBias = oppHasBall ? 0.5 : 0.25;
+      const adv = THREE.MathUtils.clamp((ball.pos.z - p.home.z) * (oppHasBall ? 0.55 : 0.4), -8, 12);
+      t.set(p.home.x + (ball.pos.x - p.home.x) * ballBias, 0, p.home.z + adv);
+      t.z = THREE.MathUtils.clamp(t.z, -FIELD_HALF_Z + 1, FIELD_HALF_Z - 1);
+      return;
+    }
+    if (p === chaser && !teamHasBall) { t.copy(ball.pos); }
+    else if (teamHasBall) {
+      const dir = attackDir(p.team);
+      t.set(p.home.x + (ball.pos.x - p.home.x) * 0.4, 0, ball.pos.z + dir * 6 + (p.role === 'DEF' ? -8 : 0));
+    } else {
+      t.set(p.home.x * 0.7 + ball.pos.x * 0.3, 0, p.home.z + (ball.pos.z - p.home.z) * 0.25);
+    }
+    t.z = THREE.MathUtils.clamp(t.z, -FIELD_HALF_Z + 1, FIELD_HALF_Z - 1);
+  }
+
+  function aiWithBall(p, dt) {
+    const gz = targetGoalZ(p.team);
+    const target = new THREE.Vector3(p.pos.x * 0.6, 0, gz);
+    moveTowards(p, target, AI_SPEED, dt); // conduz na mesma AI_SPEED, sempre abaixo do humano
+    p.facing.set(target.x - p.pos.x, 0, target.z - p.pos.z).normalize();
+
+    const distToGoal = Math.abs(gz - p.pos.z);
+    const inShootingRange = distToGoal < 16 && Math.abs(p.pos.x) < 12;
+
+    if (p.team === 'BRA') {
+      // PROIBIDO CHUTAR: o time do humano apenas constrói. Dentro da área adversária, ele é
+      // OBRIGADO a buscar um passe (de preferência para o jogador humano / ATK), nunca finaliza.
+      if (inShootingRange) {
+        aiTeamPass(p, true);
+      } else if (Math.random() < 0.012) {
+        aiTeamPass(p, false); // passe rasteiro ocasional para circular a posse entre si
+      }
+      return;
+    }
+
+    // ARGENTINA: MANTÉM a permissão de finalizar
+    if (inShootingRange) {
+      const corner = (Math.random() < 0.5 ? -1 : 1) * (GOAL_HALF_W - 1.2);
+      const aim = new THREE.Vector3(corner, 1.2, gz).sub(p.pos); aim.normalize();
+      const power = 24;
+      ball.vel.set(aim.x * power, 6 + Math.random() * 2, aim.z * power);
+      releaseBall(0.5);
+    } else if (Math.random() < 0.006) {
+      aiTeamPass(p, false);
+    }
+  }
+
+  // Passe rasteiro da IA para um companheiro. preferHuman: mira no jogador humano
+  // controlado (ou no ATK) — usado pelo Brasil ao chegar na área adversária.
+  function aiTeamPass(p, preferHuman) {
+    const mate = preferHuman ? aiFindHumanOption(p) : (aiFindMate(p) || aiFindHumanOption(p));
+    if (!mate) return;
+    const to = mate.pos.clone().sub(p.pos).setY(0); const dd = to.length(); to.normalize();
+    const pw = THREE.MathUtils.clamp(dd * 0.9 + 8, 10, 20); // forte o bastante para chegar
+    ball.vel.set(to.x * pw, 1.4, to.z * pw);
+    releaseBall(0.35);
+  }
+
+  // Companheiro mais à frente (para circulação de bola)
+  function aiFindMate(p) {
+    let best = null, bs = -Infinity; const dir = attackDir(p.team);
+    for (const q of players) {
+      if (q.team !== p.team || q === p || q.role === 'GK') continue;
+      const ahead = (q.pos.z - p.pos.z) * dir;
+      const d = q.pos.distanceTo(p.pos);
+      const score = ahead - d * 0.1;
+      if (score > bs && d > 3) { bs = score; best = q; }
+    }
+    return best;
+  }
+
+  // Melhor opção para "devolver" a bola ao humano: o jogador controlado, senão o ATK, senão o mais perto
+  function aiFindHumanOption(p) {
+    const mates = players.filter(q => q.team === p.team && q !== p && q.role !== 'GK');
+    if (mates.length === 0) return null;
+    const human = mates.find(q => q.isControlled);
+    if (human) return human;
+    const atk = mates.find(q => q.role === 'ATK');
+    if (atk) return atk;
+    let best = null, md = Infinity;
+    for (const q of mates) { const d = q.pos.distanceTo(p.pos); if (d < md) { md = d; best = q; } }
+    return best;
+  }
+
+  function nearestOutfieldToBall(team) {
+    let best = null, md = Infinity;
+    for (const p of players) {
+      if (p.team !== team || p.role === 'GK' || p.isControlled) continue;
+      const d = p.pos.distanceTo(ball.pos); if (d < md) { md = d; best = p; }
+    }
+    return best;
+  }
+
+  function moveTowards(p, target, speed, dt) {
+    const d = target.clone().sub(p.pos).setY(0);
+    const dist = d.length(); if (dist < 0.05) return; d.normalize();
+    p.facing.lerp(d, 0.2).normalize();
+    p.pos.addScaledVector(d, speed * dt);
+    clampToField(p.pos);
+    clampPlayerFromGoal(p);
+    p.runPhase += speed * dt;
+  }
+
+  // Rede sólida também para JOGADORES: nenhum jogador (humano, IA, goleiro) pode ultrapassar
+  // a linha de gol — como ninguém legitimamente precisa entrar no "bolso" da rede, isso
+  // impede qualquer um de atravessar o gol andando por dentro/pelas laterais/por trás.
+  function clampPlayerFromGoal(p) {
+    const r = bodyRadius(p);
+    if (p.pos.z > GOAL_BRA_ATTACK_Z - r) p.pos.z = GOAL_BRA_ATTACK_Z - r;
+    if (p.pos.z < GOAL_ARG_ATTACK_Z + r) p.pos.z = GOAL_ARG_ATTACK_Z + r;
+  }
+
+  /* =========================================================================
+     GOLEIRO com PROJEÇÃO DE TRAJETÓRIA (raycast simplificado sobre o plano do gol)
+     - intercepta chutes angulados e de longa distância posicionando-se cedo
+     - chute forte: posiciona instantaneamente, ignorando o tempo de reação
+     - pulo inclinado na direção do chute
+     ========================================================================= */
+  function updateGoalkeepers(dt) {
+    for (const p of players) {
+      if (p.role !== 'GK') continue;
+      const goalZ = ownGoalZ(p.team);
+      const lineZ = goalZ + (p.team === 'BRA' ? 2.0 : -2.0);
+
+      if (ballOwner === p) {
+        p.clearTimer -= dt;
+        if (p.clearTimer <= 0) {
+          const dir = attackDir(p.team);
+          ball.vel.set((Math.random() - 0.5) * 10, 9, dir * 22);
+          releaseBall(0.5);
+        }
+        continue;
+      }
+
+      const speed = ball.vel.length();
+      const strong = speed > 18; // chute forte / de longa distância
+
+      // 1) PROJEÇÃO DE TRAJETÓRIA: onde a reta (posição + velocidade) cruza o plano do gol.
+      //    Vale para qualquer ângulo, pois usa também o componente lateral (vel.x).
+      let projValid = false, predX = ball.pos.x;
+      if (Math.abs(ball.vel.z) > 0.4) {
+        const tCross = (lineZ - ball.pos.z) / ball.vel.z; // t>0 => a bola caminha para este gol
+        if (tCross > 0 && tCross < 6) {
+          predX = ball.pos.x + ball.vel.x * tCross;        // ponto de intersecção na linha
+          projValid = true;
+        }
+      }
+
+      let targetX, gkSpeed, doDive = false;
+
+      if (projValid) {
+        const wasThreatBefore = p.wasThreat;
+        p.wasThreat = true;
+        if (!wasThreatBefore) {
+          p.dived = false;
+          // erro humano: menor em chutes fortes (leitura rápida), maior nos lentos
+          p.aimError = (Math.random() - 0.5) * (strong ? 1.3 : 2.4);
+          p.reactDelay = strong ? 0 : 0.25; // 3) chute forte ignora o tempo de reação
+        }
+        if (!strong && p.reactDelay > 0) {
+          // reação humana breve só em chutes fracos/normais
+          p.reactDelay -= dt;
+          targetX = ball.pos.x * 0.5;
+          gkSpeed = 4.5;
+        } else {
+          // posiciona-se no ponto de intersecção projetado
+          targetX = predX + p.aimError;
+          gkSpeed = strong ? 10.5 : 8.0; // alcança o ângulo por antecipação, não por teleporte
+          doDive = true;
+        }
+      } else {
+        // sem ameaça: posicionamento passivo entre a bola e o centro do gol
+        p.wasThreat = false; p.reactDelay = 0;
+        targetX = ball.pos.x * 0.7;
+        gkSpeed = 5.0;
+      }
+
+      // 2) ÁREA DE ATUAÇÃO AMPLIADA: cobre toda a boca do gol, de trave a trave
+      targetX = THREE.MathUtils.clamp(targetX, -(GOAL_HALF_W + 0.6), GOAL_HALF_W + 0.6);
+
+      // 4) PULO NA DIREÇÃO CORRETA: inclina o corpo para o lado da bola ao interceptar
+      if (doDive && !p.dived) {
+        const lateral = targetX - p.pos.x;
+        if (ball.pos.y > 1.0 || Math.abs(lateral) > 1.1) {
+          p.dived = true;
+          p.diveTimer = 0.3;
+          const dir = Math.sign(ball.pos.x - p.pos.x);
+          p.diveDir = dir || Math.sign(ball.vel.x) || 1;
+        }
+      }
+
+      const target = new THREE.Vector3(targetX, 0, lineZ);
+      moveTowards(p, target, gkSpeed, dt);
+      p.facing.set(0, 0, attackDir(p.team));
+    }
+  }
+
+  /* =========================================================================
+     POSSE (captura de bola lenta e roubo)
+     ========================================================================= */
+  function updatePossession(dt) {
+    if (possessionLock > 0) possessionLock -= dt;
+    if (passActive) { passTimer -= dt; if (passTimer <= 0 || !passTarget) endPass(); }
+
+    if (ballOwner) {
+      const off = ballOwner.facing.clone().multiplyScalar(0.9);
+      ball.pos.set(ballOwner.pos.x + off.x, BALL_R, ballOwner.pos.z + off.z);
+      ball.vel.set(0, 0, 0);
+      if (possessionLock <= 0) {
+        const humanClose = controlled && controlled.team === 'BRA' &&
+                           controlled.pos.distanceTo(ball.pos) < HUMAN_BALL_GUARD;
+        let thief = null, md = 1.4;
+        for (const p of players) {
+          if (p.team === ballOwner.team) continue;
+          // Argentina rouba o humano com total intensidade; o humano controlado sempre pode.
+          // Companheiros do Brasil roubam do adversário, mas cedem a vez ao humano se ele já
+          // estiver colado na bola (anti-sobreposição).
+          if (p.team === 'BRA' && !p.isControlled && humanClose) continue;
+          const d = p.pos.distanceTo(ball.pos); if (d < md) { md = d; thief = p; }
+        }
+        if (thief) { grabBall(thief, 0.4); }
+      }
+      return;
+    }
+
+    if (possessionLock > 0) return;
+    if (ball.pos.y > 1.6) return;
+
+    // Recepção do passe: o alvo captura mesmo com a bola veloz (não sofre deflexão)
+    if (passActive && passTarget) {
+      if (passTarget.pos.distanceTo(ball.pos) < 1.35) { grabBall(passTarget, 0.15); return; }
+    }
+
+    const hs = Math.hypot(ball.vel.x, ball.vel.z);
+    if (hs > 9) return; // bola rápida é tratada por colisão/deflexão, não capturada
+    const humanClose = controlled && controlled.team === 'BRA' &&
+                       controlled.pos.distanceTo(ball.pos) < HUMAN_BALL_GUARD;
+    let owner = null, md = 1.15;
+    for (const p of players) {
+      // durante um passe do humano, só o alvo (ou o próprio humano) recebe:
+      // os demais companheiros do Brasil não interceptam a jogada
+      if (passActive && p.team === 'BRA' && !p.isControlled && p !== passTarget) continue;
+      // prioridade do humano na bola solta: companheiro do Brasil não disputa se o humano está perto
+      if (p.team === 'BRA' && !p.isControlled && humanClose) continue;
+      const d = p.pos.distanceTo(ball.pos); if (d < md) { md = d; owner = p; }
+    }
+    if (owner) grabBall(owner, 0.15);
+  }
+
+  // Assume a posse e, se um passe estava em andamento, finaliza-o (troca de controle no BRA)
+  function grabBall(p, lock) {
+    ballOwner = p;
+    possessionLock = lock;
+    if (p.role === 'GK') p.clearTimer = 0.6;
+    if (passActive) {
+      if (p.team === 'BRA') setControlled(p); // controle vai para quem recebeu
+      endPass();
+    }
+  }
+
+  function endPass() { passActive = false; passTarget = null; passTimer = 0; }
+
+  // Todos podem receber/segurar a bola (permite o Brasil trocar passes entre si).
+  // As prioridades do humano e a proteção do passe são tratadas nos laços de captura.
+  function canOwnBall(p) { return true; }
+
+  /* =========================================================================
+     FÍSICA DA BOLA com SUB-STEPPING (anti-tunneling) e DEFLEXÃO
+     ========================================================================= */
+  function updateBall(dt) {
+    if (ballOwner) return;
+    const speed = ball.vel.length();
+    // sub-passos suficientes para o deslocamento por passo ficar < corpo/bola
+    const steps = THREE.MathUtils.clamp(Math.ceil((speed * dt) / (BALL_R * 0.7)), 1, 10);
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      const scored = ballSubstep(h);
+      if (scored) break; // gol validado neste sub-passo: interrompe a física do frame
+    }
+
+    // rolagem visual
+    if (ball.pos.y <= BALL_R + 0.02) {
+      const axis = new THREE.Vector3(ball.vel.z, 0, -ball.vel.x);
+      const s = Math.hypot(ball.vel.x, ball.vel.z);
+      if (s > 0.01) { axis.normalize(); ball.mesh.rotateOnWorldAxis(axis, (s * dt) / BALL_R); }
+    }
+  }
+
+  // Retorna true se um gol válido foi detectado neste sub-passo (usado para interromper a física)
+  function ballSubstep(h) {
+    const prevZ = ball.pos.z;
+
+    ball.vel.y -= 22 * h;
+    ball.pos.addScaledVector(ball.vel, h);
+
+    // chão + atrito no gramado (quase zerado durante um passe, para a bola deslizar até o alvo)
+    if (ball.pos.y < BALL_R) {
+      ball.pos.y = BALL_R;
+      if (ball.vel.y < 0) ball.vel.y = -ball.vel.y * 0.45;
+      if (Math.abs(ball.vel.y) < 1.2) ball.vel.y = 0;
+      const frictionRate = passActive ? 0.05 : 1.7;
+      const f = Math.max(0, 1 - frictionRate * h);
+      ball.vel.x *= f; ball.vel.z *= f;
+    }
+
+    // paredes laterais e de fundo do campo (fora do alcance da baliza)
+    if (ball.pos.x > WALL_X) { ball.pos.x = WALL_X; ball.vel.x = -ball.vel.x * 0.6; }
+    if (ball.pos.x < -WALL_X) { ball.pos.x = -WALL_X; ball.vel.x = -ball.vel.x * 0.6; }
+    if (ball.pos.z > WALL_Z) { ball.pos.z = WALL_Z; ball.vel.z = -ball.vel.z * 0.6; }
+    if (ball.pos.z < -WALL_Z) { ball.pos.z = -WALL_Z; ball.vel.z = -ball.vel.z * 0.6; }
+
+    collideWithPosts();
+    collideGoalStructure(GOAL_BRA_ATTACK_Z);
+    collideGoalStructure(GOAL_ARG_ATTACK_Z);
+    collideWithPlayers();
+
+    // GOL: só valida entrada FRONTAL, vinda de dentro do campo, na direção de ataque correta
+    if (checkGoalCrossing(GOAL_BRA_ATTACK_Z, prevZ, 'BRA')) return true;
+    if (checkGoalCrossing(GOAL_ARG_ATTACK_Z, prevZ, 'ARG')) return true;
+    return false;
+  }
+
+  // Trata a "caixa do gol" (retângulo do mouth + rede lateral/traseira) como estrutura SÓLIDA:
+  //  - Fora do retângulo (|x|>=GOAL_HALF_W ou y>=GOAL_H): a própria linha do gol vira uma
+  //    parede intransponível — a bola nunca escapa por fora das traves ou por cima do travessão.
+  //  - Dentro do retângulo, uma vez cruzada a linha (no "bolso" da rede): rede lateral, teto
+  //    e rede de fundo contêm a bola como paredes sólidas, sem deixá-la vazar para os lados.
+  function collideGoalStructure(gz) {
+    const isBra = gz > 0; // true: gol do Brasil em +Z; false: gol da Argentina em -Z
+    const inMouth = Math.abs(ball.pos.x) < GOAL_HALF_W && ball.pos.y < GOAL_H;
+
+    if (!inMouth) {
+      if (isBra) {
+        const limit = gz - BALL_R;
+        if (ball.pos.z > limit) { ball.pos.z = limit; ball.vel.z = -Math.abs(ball.vel.z) * 0.55; }
+      } else {
+        const limit = gz + BALL_R;
+        if (ball.pos.z < limit) { ball.pos.z = limit; ball.vel.z = Math.abs(ball.vel.z) * 0.55; }
+      }
+      return;
+    }
+
+    const crossedLine = isBra ? (ball.pos.z > gz) : (ball.pos.z < gz);
+    if (!crossedLine) return;
+
+    // dentro do bolso da rede: rede de fundo
+    if (isBra) {
+      const backLimit = gz + NET_DEPTH - BALL_R;
+      if (ball.pos.z > backLimit) { ball.pos.z = backLimit; ball.vel.z = -Math.abs(ball.vel.z) * 0.35; }
+    } else {
+      const backLimit = gz - NET_DEPTH + BALL_R;
+      if (ball.pos.z < backLimit) { ball.pos.z = backLimit; ball.vel.z = Math.abs(ball.vel.z) * 0.35; }
+    }
+    // rede lateral e teto dentro do bolso
+    if (ball.pos.x > GOAL_HALF_W - BALL_R) { ball.pos.x = GOAL_HALF_W - BALL_R; ball.vel.x = -Math.abs(ball.vel.x) * 0.5; }
+    if (ball.pos.x < -GOAL_HALF_W + BALL_R) { ball.pos.x = -GOAL_HALF_W + BALL_R; ball.vel.x = Math.abs(ball.vel.x) * 0.5; }
+    if (ball.pos.y > GOAL_H + 0.3) { ball.pos.y = GOAL_H + 0.3; ball.vel.y = -Math.abs(ball.vel.y) * 0.4; }
+    ball.vel.x *= 0.9; ball.vel.z *= 0.9; // amortecimento da rede
+  }
+
+  function collideWithPosts() {
+    for (const gz of [GOAL_BRA_ATTACK_Z, GOAL_ARG_ATTACK_Z]) {
+      if (Math.abs(ball.pos.z - gz) < 0.5 && ball.pos.y < GOAL_H) {
+        for (const sx of [-1, 1]) {
+          const px = sx * GOAL_HALF_W;
+          if (Math.abs(ball.pos.x - px) < BALL_R + 0.16) {
+            ball.pos.x = px + Math.sign(ball.pos.x - px || 1) * (BALL_R + 0.16);
+            ball.vel.x = -ball.vel.x * 0.5;
+          }
+        }
+      }
+    }
+  }
+
+  // Colisão cilíndrica ativa bola x corpo dos jogadores (deflexão / espalmar / defesa)
+  function collideWithPlayers() {
+    if (ball.pos.y > BODY_H) return;
+    const hs = Math.hypot(ball.vel.x, ball.vel.z);
+    if (hs < 5) return; // bolas lentas: tratadas pela posse
+
+    for (const p of players) {
+      if (p === ballOwner) continue;
+      if (passActive && p === passTarget) continue; // o alvo recebe o passe, não deflete
+      const rr = bodyRadius(p) + BALL_R;
+      const dx = ball.pos.x - p.pos.x, dz = ball.pos.z - p.pos.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > rr * rr) continue;
+
+      const dist = Math.sqrt(distSq) || 0.0001;
+      const nx = dx / dist, nz = dz / dist;
+      // só colide se a bola estiver se APROXIMANDO do corpo (evita auto-colisão no chute)
+      const approach = ball.vel.x * nx + ball.vel.z * nz;
+      if (approach >= 0) continue;
+
+      // empurra a bola para a superfície do corpo
+      ball.pos.x = p.pos.x + nx * rr;
+      ball.pos.z = p.pos.z + nz * rr;
+
+      // GOLEIRO: defende com chance de agarrar (bola média) ou espalmar (bola forte)
+      if (p.role === 'GK') {
+        if (hs < 16 && ball.pos.y < 2.3) {
+          ballOwner = p; ball.vel.set(0, 0, 0); possessionLock = 0.55; p.clearTimer = 0.7;
+          return;
+        }
+        // espalmada: reflete e joga a bola para cima/lados, perdendo energia
+        const dot = ball.vel.x * nx + ball.vel.z * nz;
+        ball.vel.x -= 2 * dot * nx; ball.vel.z -= 2 * dot * nz;
+        ball.vel.x *= 0.5; ball.vel.z *= 0.5;
+        ball.vel.y = Math.max(ball.vel.y, 5);
+        possessionLock = Math.max(possessionLock, 0.3);
+        return;
+      }
+
+      // jogador de linha: deflexão (rebote) com perda de velocidade
+      const dot = ball.vel.x * nx + ball.vel.z * nz;
+      ball.vel.x -= 2 * dot * nx; ball.vel.z -= 2 * dot * nz;
+      ball.vel.x *= 0.6; ball.vel.z *= 0.6; ball.vel.y *= 0.6;
+      possessionLock = Math.max(possessionLock, 0.25);
+      return;
+    }
+  }
+
+  /* =========================================================================
+     GOL — detecção rígida com validação de ENTRADA FRONTAL
+     Só conta se: (1) o CENTRO da bola cruza a linha exatamente neste sub-passo (estava
+     antes da linha no início do sub-passo e agora está além dela — a detecção da borda
+     de transição, não a folga de raio, que é o que garante funcionar com o sub-stepping),
+     (2) a bola está estritamente entre as traves e abaixo do travessão, e (3) a velocidade
+     Z aponta para o gol correto. Isso elimina gols por rebote lateral, por trás da rede,
+     ou entradas vindas de fora do retângulo do gol, sem bloquear gols frontais legítimos.
+     ========================================================================= */
+  function checkGoalCrossing(gz, prevZ, team) {
+    if (Math.abs(ball.pos.x) >= GOAL_HALF_W) return false; // precisa estar entre as traves
+    if (ball.pos.y >= GOAL_H) return false;                 // precisa estar abaixo do travessão
+
+    if (team === 'BRA') {
+      if (ball.vel.z <= 0) return false;              // exige entrada de frente (Z crescente)
+      if (!(prevZ <= gz && ball.pos.z > gz)) return false; // cruzou a linha NESTE sub-passo
+    } else {
+      if (ball.vel.z >= 0) return false;
+      if (!(prevZ >= gz && ball.pos.z < gz)) return false;
+    }
+    onGoal(team);
+    return true;
+  }
+
+  function onGoal(team) {
+    if (team === 'BRA') scoreBra++; else scoreArg++;
+    kickoffTeam = (team === 'BRA') ? 'ARG' : 'BRA';
+    updateScoreboard();
+
+    gameState = STATE.GOAL; goalTimer = 2.6;
+    ballOwner = null; ball.vel.set(0, 0, 0); endPass();
+
+    const ov = document.getElementById('goal-overlay');
+    document.getElementById('goal-sub').textContent = (team === 'BRA' ? 'BRASIL' : 'ARGENTINA') + ' marca!';
+    ov.style.display = 'flex';
+    const gt = document.getElementById('goal-text');
+    gt.style.animation = 'none'; void gt.offsetWidth; gt.style.animation = '';
+
+    if (scoreBra >= WIN_GOALS || scoreArg >= WIN_GOALS) setTimeout(endMatch, 1800);
+  }
+
+  function resumeAfterGoal() {
+    document.getElementById('goal-overlay').style.display = 'none';
+    if (gameState === STATE.END) return;
+    resetPositions();
+    gameState = STATE.PLAY;
+  }
+
+  function resetPositions() {
+    for (const p of players) {
+      p.pos.copy(p.home); p.vel.set(0, 0, 0);
+      p.facing.set(0, 0, attackDir(p.team));
+      if (!p.isControlled) p.stamina = 100;
+      // limpa qualquer mergulho em andamento do goleiro
+      p.diveTimer = 0; p.dived = false; p.wasThreat = false; p.reactDelay = 0;
+      p.pressing = false;
+      p.mesh.position.y = 0; p.mesh.rotation.z = 0;
+    }
+    ball.pos.set(0, BALL_R, 0); ball.vel.set(0, 0, 0);
+    ballOwner = null; possessionLock = 0.3; endPass();
+    setControlled(players.find(p => p.team === 'BRA' && p.role === 'ATK'));
+    controlled.stamina = 100;
+    if (kickoffTeam === 'BRA') controlled.pos.set(0, 0, -1);
+  }
+
+  function updateMatchClock(dt) { matchTime -= dt; if (matchTime <= 0) { matchTime = 0; endMatch(); } }
+
+  function endMatch() {
+    if (gameState === STATE.END) return;
+    gameState = STATE.END;
+    document.getElementById('goal-overlay').style.display = 'none';
+    const t = document.getElementById('end-title');
+    if (scoreBra > scoreArg) { t.textContent = 'BRASIL VENCE!'; t.style.color = '#ffdf00'; }
+    else if (scoreArg > scoreBra) { t.textContent = 'ARGENTINA VENCE!'; t.style.color = '#75aadb'; }
+    else { t.textContent = 'EMPATE!'; t.style.color = '#fff'; }
+    document.getElementById('end-score').textContent = 'Brasil ' + scoreBra + ' - ' + scoreArg + ' Argentina';
+    document.getElementById('end-overlay').style.display = 'flex';
+  }
+
+  /* =========================================================================
+     RENDER / CÂMERA / HUD
+     ========================================================================= */
+  function syncMeshes(dt) {
+    for (const p of players) {
+      p.mesh.position.set(p.pos.x, 0, p.pos.z);
+      p.mesh.rotation.y = Math.atan2(p.facing.x, p.facing.z);
+      const legs = p.mesh.userData.legs;
+      const swing = Math.sin(p.runPhase * 2.4) * 0.5;
+      if (legs[0]) legs[0].rotation.x = swing;
+      if (legs[1]) legs[1].rotation.x = -swing;
+      const ring = p.mesh.userData.ring;
+      ring.material.opacity += ((p.isControlled ? 0.9 : 0) - ring.material.opacity) * 0.2;
+      ring.rotation.z += dt;
+
+      // Mergulho do goleiro (estético): arco de subida/descida em Y + inclinação do corpo
+      if (p.diveTimer > 0) {
+        p.diveTimer = Math.max(0, p.diveTimer - dt);
+        const k = Math.sin((1 - p.diveTimer / 0.3) * Math.PI); // 0 -> 1 -> 0 ao longo de 0.3s
+        p.mesh.position.y = k * 0.55;          // eleva levemente e retorna ao chão
+        // O goleiro é rotacionado no eixo Y (encara o campo); Brasil olha +Z e Argentina -Z.
+        // Compensamos com facingSign para que o corpo SEMPRE tombe na direção da bola na tela.
+        const facingSign = Math.sign(p.facing.z) || 1;
+        p.mesh.rotation.z = -p.diveDir * facingSign * k * 1.0;
+      } else if (p.mesh.rotation.z !== 0 || p.mesh.position.y !== 0) {
+        p.mesh.position.y = 0;
+        p.mesh.rotation.z = 0;
+      }
+    }
+    ball.mesh.position.copy(ball.pos);
+    ball.shadow.position.set(ball.pos.x, 0.03, ball.pos.z);
+    const sc = THREE.MathUtils.clamp(1.3 - (ball.pos.y - BALL_R) * 0.08, 0.5, 1.3);
+    ball.shadow.scale.set(sc, sc, sc);
+    ball.shadow.material.opacity = THREE.MathUtils.clamp(0.3 - (ball.pos.y - BALL_R) * 0.03, 0.06, 0.3);
+  }
+
+  function updateCamera(dt) {
+    const anchor = controlled ? controlled.pos : ball.pos;
+    const focus = anchor.clone().lerp(ball.pos, 0.35);
+    camFocus.lerp(focus, 0.08);
+    const desired = new THREE.Vector3(camFocus.x * 0.6, 17, camFocus.z - 21);
+    camera.position.lerp(desired, 0.06);
+    if (camera.position.y < 6) camera.position.y = 6;
+    camera.lookAt(camFocus.x, 1.2, camFocus.z + 4);
+  }
+
+  function updateHUD() {
+    const bar = document.getElementById('stamina-bar');
+    const s = controlled ? controlled.stamina : 100;
+    bar.style.width = s + '%';
+    bar.style.background = s > 30 ? 'linear-gradient(90deg,#17c964,#7cf59a)' : 'linear-gradient(90deg,#e5484d,#ff7a7a)';
+    const m = Math.floor(matchTime / 60), sec = Math.floor(matchTime % 60);
+    document.getElementById('timer').textContent = String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+  }
+
+  function updateScoreboard() { document.getElementById('score').textContent = scoreBra + ' - ' + scoreArg; }
+
+  function clampToField(v) {
+    v.x = THREE.MathUtils.clamp(v.x, -FIELD_HALF_X - 2, FIELD_HALF_X + 2);
+    v.z = THREE.MathUtils.clamp(v.z, -FIELD_HALF_Z - 1.5, FIELD_HALF_Z + 1.5);
+  }
+
+  /* =========================================================================
+     PARTIDA
+     ========================================================================= */
+  function startMatch() {
+    scoreBra = 0; scoreArg = 0; matchTime = 180;
+    updateScoreboard();
+    resetPositions();
+    document.getElementById('start-overlay').style.display = 'none';
+    document.getElementById('end-overlay').style.display = 'none';
+    gameState = STATE.PLAY;
+    clock.getDelta();
+  }
+
+  document.getElementById('start-btn').addEventListener('click', startMatch);
+  document.getElementById('restart-btn').addEventListener('click', startMatch);
+
+  /* ================= BOOT ================= */
+  initThree();
+  updateScoreboard();
+  animate();
+  </script>
+</body>
+</html>
